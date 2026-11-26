@@ -1,4 +1,4 @@
-From 20478301fa3d84eeb4dec5a4cd7ec50cc9a5a5b3 Mon Sep 17 00:00:00 2001
+From 378e2bf29b5ab89dc6c279cc7cead38a515936c0 Mon Sep 17 00:00:00 2001
 From: "Ben Scholzen (DASPRiD)" <mail@dasprids.de>
 Date: Fri, 13 Nov 2026 18:05:14 +0100
 Subject: [PATCH] Type-ahead find
@@ -19,6 +19,12 @@ window resolves its managed shortcuts, "go to parent folder" among them, in
 the bubble phase. A capture-phase controller on the view takes it while the
 entry is visible and edits the query instead.
 
+The entry goes away a second after the last key, and on anything which is
+not more typing: a click in the view, a key which moves the cursor, Escape,
+the focus leaving the view, or a change of folder or view mode. A query
+which outlives the attention it was typed with would otherwise keep
+Backspace and extend into whatever is typed next.
+
 Matching walks the view's own model, which is already sorted and filtered
 and has expanded folders flattened in place, so it follows the order on
 screen, never lands on a hidden file, and finds items inside expanded
@@ -30,11 +36,11 @@ folders in list view. Names and query are both casefolded and normalized.
  src/nautilus-files-view.c                     |  21 +
  src/nautilus-global-preferences.h             |   3 +
  src/nautilus-preferences-dialog.c             |   5 +
- src/nautilus-typeahead.c                      | 515 ++++++++++++++++++
+ src/nautilus-typeahead.c                      | 537 ++++++++++++++++++
  src/nautilus-typeahead.h                      |  22 +
  src/resources/style.css                       |   8 +
  .../ui/nautilus-preferences-dialog.blp        |   6 +
- 10 files changed, 588 insertions(+)
+ 10 files changed, 610 insertions(+)
  create mode 100644 src/nautilus-typeahead.c
  create mode 100644 src/nautilus-typeahead.h
 
@@ -192,10 +198,10 @@ index 8ff575cbd..ba21107dd 100644
  
 diff --git a/src/nautilus-typeahead.c b/src/nautilus-typeahead.c
 new file mode 100644
-index 000000000..adcfd6090
+index 000000000..ea81318e5
 --- /dev/null
 +++ b/src/nautilus-typeahead.c
-@@ -0,0 +1,515 @@
+@@ -0,0 +1,537 @@
 +/*
 + * Copyright (C) 2026 The GNOME project contributors
 + *
@@ -214,9 +220,11 @@ index 000000000..adcfd6090
 +#include "nautilus-view-item.h"
 +#include "nautilus-view-model.h"
 +
-+/* A pause to read the screen should not cost the query. The GTK 3 tree view
-+ * used 5 seconds for the same reason. */
-+#define DISMISS_TIMEOUT_MS 5000
++/* Short on purpose. While the entry is up it takes Backspace away from "go to
++ * parent folder", and the next key extends the query instead of starting a new
++ * one, so anything other than continuous typing should expire it. Dolphin
++ * drops a keyboard search after a second too. */
++#define DISMISS_TIMEOUT_MS 1000
 +
 +/**
 + * NautilusTypeahead:
@@ -482,6 +490,16 @@ index 000000000..adcfd6090
 +    nautilus_typeahead_dismiss (self);
 +}
 +
++static void
++on_view_pressed (GtkGestureClick   *gesture,
++                 int                n_press,
++                 double             x,
++                 double             y,
++                 NautilusTypeahead *self)
++{
++    nautilus_typeahead_dismiss (self);
++}
++
 +/* Keys which move the cursor leave the query describing something other than
 + * what is now selected, so the entry goes away rather than lie about it. */
 +static gboolean
@@ -674,6 +692,16 @@ index 000000000..adcfd6090
 +    controller = gtk_event_controller_focus_new ();
 +    g_signal_connect_object (controller, "leave",
 +                             G_CALLBACK (on_focus_leave), self, 0);
++    gtk_widget_add_controller (GTK_WIDGET (view), controller);
++
++    /* Capture phase, so the press is seen before an item's own gesture can
++     * claim it. The gesture claims nothing itself: a click still selects,
++     * opens, rubber-bands or starts a drag as it did. */
++    controller = GTK_EVENT_CONTROLLER (gtk_gesture_click_new ());
++    gtk_event_controller_set_propagation_phase (controller, GTK_PHASE_CAPTURE);
++    gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (controller), 0);
++    g_signal_connect_object (controller, "pressed",
++                             G_CALLBACK (on_view_pressed), self, 0);
 +    gtk_widget_add_controller (GTK_WIDGET (view), controller);
 +
 +    g_signal_connect_object (nautilus_preferences,

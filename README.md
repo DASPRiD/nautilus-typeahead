@@ -65,16 +65,18 @@ selection, Backspace deletes a character and closes the entry once the query is
 empty, so a second one goes up a folder as usual.
 
 The view keeps the focus the whole time, so arrows, Home/End, Page Up/Down and
-Enter do exactly what they do without a query. They also close the entry: once
-the cursor has moved, the query no longer describes what's selected, and leaving
-it on screen would only lie about it.
+Enter do exactly what they do without a query. They also close the entry, and so
+does a click: once the cursor has moved, the query no longer describes what's
+selected, and leaving it on screen would only lie about it.
 
-It gives up after five seconds of nothing, which is what the GTK 3 tree view
-used.
+A second of not typing closes it as well, which is what Dolphin does. Short on
+purpose: while the entry is up it has Backspace, and the next key you press
+extends the query rather than starting a new one, so a query that outlived your
+attention is only in the way.
 
 ## Notes for rebasing
 
-All the logic is in `src/nautilus-typeahead.c`. Of 588 added lines, 537 are that
+All the logic is in `src/nautilus-typeahead.c`. Of 610 added lines, 559 are that
 file and its header; existing files take the other 51, spread over 8 of them,
 and nothing is deleted or rewritten.
 
